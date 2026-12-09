@@ -249,3 +249,94 @@ test('the "lang" storage key only honors explicit en/ro toggle choices', () => {
     }
   }
 });
+
+test('Home keydown honors prefers-reduced-motion', () => {
+  console.log('Running Home keydown reduced-motion tests...');
+  const appPath = require.resolve('../app.js');
+  const savedGlobals = {
+    window: globalThis.window,
+    document: globalThis.document,
+    navigator: globalThis.navigator,
+    localStorage: globalThis.localStorage,
+    setInterval: globalThis.setInterval,
+    IntersectionObserver: globalThis.IntersectionObserver,
+  };
+  const had = {
+    window: 'window' in globalThis,
+    document: 'document' in globalThis,
+    navigator: 'navigator' in globalThis,
+    localStorage: 'localStorage' in globalThis,
+    setInterval: 'setInterval' in globalThis,
+    IntersectionObserver: 'IntersectionObserver' in globalThis,
+  };
+
+  const keydownHandlers = [];
+  const scrollToCalls = [];
+  let reducedMotion = false;
+  const observerStub = function () {
+    this.observe = () => {};
+    this.disconnect = () => {};
+  };
+
+  const windowStub = {
+    addEventListener: (type, fn) => {
+      if (type === 'keydown') keydownHandlers.push(fn);
+    },
+    matchMedia: (query) => ({
+      matches: query === '(prefers-reduced-motion: reduce)' ? reducedMotion : false,
+    }),
+    scrollTo: (opts) => { scrollToCalls.push(opts); },
+    setInterval: () => 1,
+    IntersectionObserver: observerStub,
+  };
+  const documentStub = {
+    getElementById: () => null,
+    querySelector: (sel) => (sel === '.activity-section' ? {} : null),
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    visibilityState: 'visible',
+    documentElement: { setAttribute: () => {}, getAttribute: () => null, lang: '' },
+    title: '',
+  };
+  const storageStub = { getItem: () => null, setItem: () => {} };
+  const navigatorStub = { language: 'en-US', languages: ['en-US'] };
+
+  const freshRequire = () => {
+    delete require.cache[appPath];
+    return require(appPath);
+  };
+
+  try {
+    Object.defineProperty(globalThis, 'window', { value: windowStub, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'document', { value: documentStub, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'navigator', { value: navigatorStub, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'localStorage', { value: storageStub, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'setInterval', { value: () => 1, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'IntersectionObserver', { value: observerStub, configurable: true, writable: true });
+
+    // Default preference: animated smooth scroll.
+    reducedMotion = false;
+    freshRequire();
+    assert.strictEqual(keydownHandlers.length, 1, 'init() should register one Home keydown listener');
+    keydownHandlers[0]({ key: 'Home' });
+    assert.deepStrictEqual(scrollToCalls, [{ top: 0, behavior: 'smooth' }]);
+
+    // Reduced-motion preference: instant scroll instead.
+    keydownHandlers.length = 0;
+    scrollToCalls.length = 0;
+    reducedMotion = true;
+    freshRequire();
+    assert.strictEqual(keydownHandlers.length, 1, 'init() should register one Home keydown listener');
+    keydownHandlers[0]({ key: 'Home' });
+    assert.deepStrictEqual(scrollToCalls, [{ top: 0, behavior: 'auto' }]);
+  } finally {
+    for (const key of Object.keys(had)) {
+      if (had[key]) {
+        Object.defineProperty(globalThis, key, { value: savedGlobals[key], configurable: true, writable: true });
+      } else {
+        delete globalThis[key];
+      }
+    }
+    delete require.cache[appPath];
+  }
+});
