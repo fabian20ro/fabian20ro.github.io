@@ -1669,7 +1669,10 @@ function init() {
 
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Home') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      const reducedMotion =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
     }
   });
 
