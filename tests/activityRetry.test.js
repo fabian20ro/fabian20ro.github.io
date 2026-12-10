@@ -8,6 +8,7 @@ function setup(t) {
   const appPath = require.resolve('../app.js');
   delete require.cache[appPath];
   const app = require(appPath);
+  const focusCalls = [];
   function element(tagName) {
     return {
       tagName,
@@ -27,6 +28,9 @@ function setup(t) {
       },
       getAttribute(key) {
         return this[key];
+      },
+      focus() {
+        focusCalls.push(this);
       }
     };
   }
@@ -48,7 +52,7 @@ function setup(t) {
     Object.assign(global, original);
     delete require.cache[appPath];
   });
-  return { app, feed };
+  return { app, feed, focusCalls };
 }
 
 test('retry copy is present across every existing UI translation block', () => {
@@ -415,4 +419,58 @@ test('429 with only x-ratelimit-reset holds the window to the reset time, past t
     false,
     'success clears the reset window and removes the retry control'
   );
+});
+
+test('failed retry focuses the newly rendered retry control exactly once', async (t) => {
+  const { app, feed, focusCalls } = setup(t);
+  let calls = 0;
+  global.fetch = async () => {
+    calls++;
+    throw new Error('offline');
+  };
+  await app.loadGitHubActivity();
+  const firstRetry = feed.children[0].children[2];
+  await firstRetry.onclick();
+  assert.equal(calls, 2);
+  const newRetry = feed.children[0].children[2];
+  assert.ok(newRetry, 'failed retry re-renders the error state');
+  assert.notEqual(newRetry, firstRetry, 'the error state is re-rendered');
+  assert.deepEqual(focusCalls, [newRetry], 'focus lands on the new control, exactly once');
+});
+
+test('successful retry does not focus any retry control', async (t) => {
+  const { app, feed, focusCalls } = setup(t);
+  let calls = 0;
+  global.fetch = async () => {
+    calls++;
+    if (calls === 1) throw new Error('offline');
+    return {
+      ok: true,
+      json: async () => [
+        {
+          type: 'PushEvent',
+          repo: { name: 'fabian20ro/focus-success' },
+          created_at: new Date().toISOString(),
+          payload: { ref: 'refs/heads/main' }
+        }
+      ]
+    };
+  };
+  await app.loadGitHubActivity();
+  const retry = feed.children[0].children[2];
+  await retry.onclick();
+  assert.equal(feed.children[0].tagName, 'fragment');
+  assert.deepEqual(focusCalls, [], 'success replaces the error with the event list, not a focused control');
+});
+
+test('language switch while the error state is showing does not focus the retry control', async (t) => {
+  const { app, feed, focusCalls } = setup(t);
+  global.fetch = async () => {
+    throw new Error('offline');
+  };
+  await app.loadGitHubActivity();
+  assert.equal(feed.children[0].className, 'activity-error');
+  app.setLang('ro');
+  app.setLang('en');
+  assert.deepEqual(focusCalls, [], 'language re-render must not steal focus');
 });

@@ -1376,6 +1376,8 @@ function createActivityGithubLink() {
   return link;
 }
 
+let focusRetryOnRender = false;
+
 function activityNotice(key, canRetry = false) {
   const error = document.createElement('div');
   error.className = 'activity-error';
@@ -1394,9 +1396,17 @@ function activityNotice(key, canRetry = false) {
         return;
       }
       retry.disabled = true;
+      focusRetryOnRender = true;
       await loadGitHubActivity({ force: true });
+      focusRetryOnRender = false;
     };
     error.appendChild(retry);
+    if (focusRetryOnRender) {
+      focusRetryOnRender = false;
+      if (typeof retry.focus === 'function') {
+        retry.focus();
+      }
+    }
   }
 
   return error;
